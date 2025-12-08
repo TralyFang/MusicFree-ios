@@ -102,7 +102,7 @@ static def getVersion() {
 
 // static def versionStringToCode(String version) {
 //     def parts = version.split('\\.')
-//     def versionCode = 0
+//     def versionCode 1
 //     def multiplier = 1000000
 //
 //     parts.each { part ->
@@ -122,10 +122,10 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "fun.upup.musicfree"
+    namespace 'com.anonymous.musicfree'
 
     defaultConfig {
-        applicationId "fun.upup.musicfree"
+        applicationId 'com.anonymous.musicfree'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appVersionCode

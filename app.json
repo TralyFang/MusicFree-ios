@@ -3,5 +3,8 @@
   "displayName": "MusicFree",
   "ios": {
     "bundleIdentifier": "com.anonymous.musicfree"
+  },
+  "android": {
+    "package": "com.anonymous.musicfree"
   }
 }
