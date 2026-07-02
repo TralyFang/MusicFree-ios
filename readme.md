@@ -34,18 +34,69 @@
 - xcode: 16.4 
 
 ### 生成ipa
-1. 搭建好 [react-native ios](https://reactnative-archive-august-2025.netlify.app/docs/0.76/set-up-your-environment)  环境
-     - 安装 npm 和 pod 包 
-     - Target> Signing & Capabilities 选项卡，配置个人证书，
-     - Capabilities 添加Add Capability，启用 "Audio, Airplay, and Picture in Picture"（后台播放）
-   
-2. 打包
-     - 在 Xcode 中，确保你的构建配置设置为 Release。
-     - 在 Xcode 的顶部菜单栏，选择 Product > Scheme > Edit Scheme...。在左侧的列表中选择 Run。
-     - 将 Build Configuration 从 Debug 更改为 Release。
-  
-3. 生成ipa:
-     - 进入 ~/Library/Developer/Xcode/DerivedData/  目录
-     - 搜索 **.app** 选择应用程序，然后复制出来
-     - 创建文件夹 Payload，把 .app文件放进去，压缩Payload.zip，重命 MusicFree.ipa 🚀
+
+#### 1. 环境准备
+
+搭建好 [react-native ios](https://reactnative-archive-august-2025.netlify.app/docs/0.76/set-up-your-environment) 开发环境，确保以下工具已安装：
+
+| 工具 | 版本 |
+|------|------|
+| Node | 20.19.4 |
+| Yarn | 1.22.22 |
+| CocoaPods | 1.16.2 (`brew install cocoapods`) |
+| Xcode | 16.4 |
+
+#### 2. 安装依赖
+
+```bash
+# 安装 npm 依赖
+yarn install
+
+# 安装 iOS 原生依赖
+cd ios && pod install && cd ..
+```
+
+#### 3. Xcode 配置
+
+1. 用 Xcode 打开 `ios/MusicFree.xcworkspace`（注意是 `.xcworkspace` 不是 `.xcodeproj`）
+2. 选择 Target `MusicFree` → **Signing & Capabilities** 选项卡：
+   - 配置个人开发者证书（Team）
+   - 修改 Bundle Identifier 为你自己的（如 `com.yourname.musicfree`）
+3. 在 Capabilities 中添加 **"Audio, Airplay, and Picture in Picture"**（后台播放）
+
+#### 4. 切换为 Release 构建
+
+1. Xcode 顶部菜单：**Product → Scheme → Edit Scheme...**
+2. 左侧选择 **Run**，将 **Build Configuration** 从 `Debug` 改为 `Release`
+
+#### 5. 编译
+
+1. 在 Xcode 顶部选择目标设备（选择你的 iPhone 或 "Any iOS Device"）
+2. 点击 **Product → Build**（或按 `⌘B`）等待编译完成
+
+#### 6. 生成 IPA 文件
+
+编译成功后，手动打包 IPA：
+
+```bash
+# 进入 DerivedData 找到 .app 文件
+cd ~/Library/Developer/Xcode/DerivedData/
+# 找到 MusicFree 开头的目录，进入 Build/Products/Release-iphoneos/
+
+# 创建 Payload 目录并复制 .app
+mkdir -p /tmp/Payload
+cp -r MusicFree-xxx/Build/Products/Release-iphoneos/MusicFree.app /tmp/Payload/
+
+# 压缩并重命名为 .ipa
+cd /tmp
+zip -r MusicFree.ipa Payload/
+```
+
+最终得到的 `MusicFree.ipa` 即为安装包 🚀
+
+#### 注意事项
+
+- 免费开发者账号签名的 IPA 有效期为 7 天，到期需重新签名
+- 没有付费开发者账号时，不能使用 Archive 方式导出，只能用上述 DerivedData 手动打包方式
+- 安装后需在 iPhone「设置 → 通用 → VPN与设备管理」中信任你的开发者证书
 
