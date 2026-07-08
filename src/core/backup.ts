@@ -46,28 +46,31 @@ async function resume(
     const { plugins, musicSheets } = obj ?? {};
     /** 恢复插件 */
     const validPlugins = PluginManager.getEnabledPlugins();
-    const resumePlugins = plugins?.map(_ => {
-        // 校验是否安装过: 同源且本地版本更高就忽略掉
-        if (
-            validPlugins.find(
-                plugin =>
-                    plugin.instance.srcUrl === _.srcUrl &&
-                    compare(
-                        plugin.instance.version ?? "0.0.0",
-                        _.version ?? "0.0.1",
-                        ">=",
-                    ),
-            )
-        ) {
-            return;
-        }
-        return PluginManager.installPluginFromUrl(_.srcUrl);
+    const pluginTasks = (plugins ?? []).filter(_ => {
+        return !validPlugins.find(
+            plugin =>
+                plugin.instance.srcUrl === _.srcUrl &&
+                compare(
+                    plugin.instance.version ?? "0.0.0",
+                    _.version ?? "0.0.1",
+                    ">=",
+                ),
+        );
     });
+    const resumePlugins = (async () => {
+        const results = [];
+        for (let i = 0; i < pluginTasks.length; ++i) {
+            results.push(
+                await PluginManager.installPluginFromUrl(pluginTasks[i].srcUrl),
+            );
+        }
+        return results;
+    })();
 
     /** 恢复歌单 */
     const resumeMusicSheets = MusicSheet.resumeSheets(musicSheets, resumeMode);
 
-    return Promise.all([...(resumePlugins ?? []), resumeMusicSheets]);
+    return Promise.all([resumePlugins, resumeMusicSheets]);
 }
 
 const Backup = {
