@@ -39,6 +39,7 @@ const ee = new EventEmitter<{
 
 class PluginManager implements IPluginManager, IInjectable {
     private appConfigService!: IAppConfig;
+    private pluginMutationQueue: Promise<unknown> = Promise.resolve();
 
     injectDependencies(config: IAppConfig): void {
         this.appConfigService = config;
@@ -85,6 +86,15 @@ class PluginManager implements IPluginManager, IInjectable {
                 }),
             );
         }
+    }
+
+    private async withPluginMutationLock<T>(task: () => Promise<T>): Promise<T> {
+        const queuedTask = this.pluginMutationQueue.then(task, task);
+        this.pluginMutationQueue = queuedTask.then(
+            () => undefined,
+            () => undefined,
+        );
+        return queuedTask;
     }
 
     /**
@@ -186,80 +196,82 @@ class PluginManager implements IPluginManager, IInjectable {
             useExpoFs?: boolean;
         },
     ): Promise<IInstallPluginResult> {
-        let funcCode: string;
-        if (config?.useExpoFs) {
-            funcCode = await readAsStringAsync(pluginPath);
-        } else {
-            funcCode = await readFile(pluginPath, "utf8");
-        }
-
-        if (funcCode) {
-            const plugin = new Plugin(funcCode, pluginPath);
-            let allPlugins = [...this.getPlugins()];
-
-            const _pluginIndex = allPlugins.findIndex(
-                p => p.hash === plugin.hash,
-            );
-            if (_pluginIndex !== -1) {
-                // 静默忽略
-                return {
-                    success: true,
-                    message: "插件已安装",
-                    pluginName: plugin.name,
-                    pluginHash: plugin.hash,
-                };
+        return this.withPluginMutationLock(async () => {
+            let funcCode: string;
+            if (config?.useExpoFs) {
+                funcCode = await readAsStringAsync(pluginPath);
+            } else {
+                funcCode = await readFile(pluginPath, "utf8");
             }
-            const oldVersionPlugin = allPlugins.find(
-                p => p.name === plugin.name,
-            );
-            if (oldVersionPlugin && !config?.notCheckVersion) {
-                if (
-                    compare(
-                        oldVersionPlugin.instance.version ?? "",
-                        plugin.instance.version ?? "",
-                        ">",
-                    )
-                ) {
+
+            if (funcCode) {
+                const plugin = new Plugin(funcCode, pluginPath);
+                let allPlugins = [...this.getPlugins()];
+
+                const _pluginIndex = allPlugins.findIndex(
+                    p => p.hash === plugin.hash,
+                );
+                if (_pluginIndex !== -1) {
+                    // 静默忽略
                     return {
-                        success: false,
-                        message: "已安装更新版本的插件",
+                        success: true,
+                        message: "插件已安装",
                         pluginName: plugin.name,
                         pluginHash: plugin.hash,
                     };
                 }
-            }
-
-            if (plugin.state === PluginState.Mounted) {
-                const fn = nanoid();
-                if (oldVersionPlugin) {
-                    allPlugins = allPlugins.filter(
-                        _ => _.hash !== oldVersionPlugin.hash,
-                    );
-                    try {
-                        await unlink(oldVersionPlugin.path);
-                    } catch {}
+                const oldVersionPlugin = allPlugins.find(
+                    p => p.name === plugin.name,
+                );
+                if (oldVersionPlugin && !config?.notCheckVersion) {
+                    if (
+                        compare(
+                            oldVersionPlugin.instance.version ?? "",
+                            plugin.instance.version ?? "",
+                            ">",
+                        )
+                    ) {
+                        return {
+                            success: false,
+                            message: "已安装更新版本的插件",
+                            pluginName: plugin.name,
+                            pluginHash: plugin.hash,
+                        };
+                    }
                 }
-                const _pluginPath = `${pathConst.pluginPath}${fn}.js`;
-                await copyFile(pluginPath, _pluginPath);
-                plugin.path = _pluginPath;
-                allPlugins = allPlugins.concat(plugin);
-                this.setPlugins(allPlugins);
 
+                if (plugin.state === PluginState.Mounted) {
+                    const fn = nanoid();
+                    if (oldVersionPlugin) {
+                        allPlugins = allPlugins.filter(
+                            _ => _.hash !== oldVersionPlugin.hash,
+                        );
+                        try {
+                            await unlink(oldVersionPlugin.path);
+                        } catch {}
+                    }
+                    const _pluginPath = `${pathConst.pluginPath}${fn}.js`;
+                    await copyFile(pluginPath, _pluginPath);
+                    plugin.path = _pluginPath;
+                    allPlugins = allPlugins.concat(plugin);
+                    this.setPlugins(allPlugins);
+
+                    return {
+                        success: true,
+                        pluginName: plugin.name,
+                        pluginHash: plugin.hash,
+                    };
+                }
                 return {
-                    success: true,
-                    pluginName: plugin.name,
-                    pluginHash: plugin.hash,
+                    success: false,
+                    message: "插件无法解析",
                 };
             }
             return {
                 success: false,
-                message: "插件无法解析",
+                message: "插件无法识别",
             };
-        }
-        return {
-            success: false,
-            message: "插件无法识别",
-        };
+        });
     }
 
     /**
@@ -284,69 +296,71 @@ class PluginManager implements IPluginManager, IInjectable {
                 })
             ).data;
             if (funcCode) {
-                const plugin = new Plugin(funcCode, "");
-                let allPlugins = [...this.getPlugins()];
-                const pluginIndex = allPlugins.findIndex(
-                    p => p.hash === plugin.hash,
-                );
-                if (pluginIndex !== -1) {
-                    // 静默忽略
-                    return {
-                        success: true,
-                        message: "插件已安装",
-                        pluginName: plugin.name,
-                        pluginHash: plugin.hash,
-                        pluginUrl: url,
-                    };
-                }
-                const oldVersionPlugin = allPlugins.find(
-                    p => p.name === plugin.name,
-                );
-                if (oldVersionPlugin && !config?.notCheckVersion) {
-                    if (
-                        compare(
-                            oldVersionPlugin.instance.version ?? "",
-                            plugin.instance.version ?? "",
-                            ">",
-                        )
-                    ) {
+                return this.withPluginMutationLock(async () => {
+                    const plugin = new Plugin(funcCode, "");
+                    let allPlugins = [...this.getPlugins()];
+                    const pluginIndex = allPlugins.findIndex(
+                        p => p.hash === plugin.hash,
+                    );
+                    if (pluginIndex !== -1) {
+                        // 静默忽略
                         return {
-                            success: false,
-                            message: "已安装更新版本的插件",
+                            success: true,
+                            message: "插件已安装",
                             pluginName: plugin.name,
                             pluginHash: plugin.hash,
                             pluginUrl: url,
                         };
                     }
-                }
-
-                if (plugin.hash !== "") {
-                    const fn = nanoid();
-                    const _pluginPath = `${pathConst.pluginPath}${fn}.js`;
-                    await writeFile(_pluginPath, funcCode, "utf8");
-                    plugin.path = _pluginPath;
-                    allPlugins = allPlugins.concat(plugin);
-                    if (oldVersionPlugin) {
-                        allPlugins = allPlugins.filter(
-                            _ => _.hash !== oldVersionPlugin.hash,
-                        );
-                        try {
-                            await unlink(oldVersionPlugin.path);
-                        } catch {}
+                    const oldVersionPlugin = allPlugins.find(
+                        p => p.name === plugin.name,
+                    );
+                    if (oldVersionPlugin && !config?.notCheckVersion) {
+                        if (
+                            compare(
+                                oldVersionPlugin.instance.version ?? "",
+                                plugin.instance.version ?? "",
+                                ">",
+                            )
+                        ) {
+                            return {
+                                success: false,
+                                message: "已安装更新版本的插件",
+                                pluginName: plugin.name,
+                                pluginHash: plugin.hash,
+                                pluginUrl: url,
+                            };
+                        }
                     }
-                    this.setPlugins(allPlugins);
+
+                    if (plugin.hash !== "") {
+                        const fn = nanoid();
+                        const _pluginPath = `${pathConst.pluginPath}${fn}.js`;
+                        await writeFile(_pluginPath, funcCode, "utf8");
+                        plugin.path = _pluginPath;
+                        allPlugins = allPlugins.concat(plugin);
+                        if (oldVersionPlugin) {
+                            allPlugins = allPlugins.filter(
+                                _ => _.hash !== oldVersionPlugin.hash,
+                            );
+                            try {
+                                await unlink(oldVersionPlugin.path);
+                            } catch {}
+                        }
+                        this.setPlugins(allPlugins);
+                        return {
+                            success: true,
+                            pluginName: plugin.name,
+                            pluginHash: plugin.hash,
+                            pluginUrl: url,
+                        };
+                    }
                     return {
-                        success: true,
-                        pluginName: plugin.name,
-                        pluginHash: plugin.hash,
+                        success: false,
+                        message: "插件无法解析",
                         pluginUrl: url,
                     };
-                }
-                return {
-                    success: false,
-                    message: "插件无法解析",
-                    pluginUrl: url,
-                };
+                });
             } else {
                 return {
                     success: false,

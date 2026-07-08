@@ -159,19 +159,22 @@ export default function PluginList() {
 
         const successResults: IInstallPluginResult[] = [];
         const failResults: IInstallPluginResult[] = [];
+        const appendInstallResults = (results: IInstallPluginResult[]) => {
+            results.forEach(item => {
+                if (item.success) {
+                    successResults.push(item);
+                } else {
+                    failResults.push(item);
+                }
+            });
+        };
 
         try {
             const urlItems = JSON.parse(urls!);
             if (Array.isArray(urlItems)) {
                 for (let i = 0; i < urlItems.length; ++i) {
                     const result = await installPluginFromUrl(urlItems[i].url);
-                    if (result[0]) {
-                        if (result[0].success) {
-                            successResults.push(result[0]);
-                        } else {
-                            failResults.push(result[0]);
-                        }
-                    }
+                    appendInstallResults(result);
                 }
             } else {
                 throw new Error();
@@ -199,12 +202,13 @@ export default function PluginList() {
         } catch {
             if (urls?.length) {
                 const result = await installPluginFromUrl(urls);
-                if (result[0]) {
-                    if (result[0].success) {
+                appendInstallResults(result);
+                if (result.length) {
+                    if (failResults.length === 0) {
                         Toast.success(t("toast.installPluginSuccess"));
                     } else {
                         Toast.warn(t("toast.partialPluginInstallFailedWithReason", {
-                            reason: result[0].message ?? "",
+                            reason: failResults[0]?.message ?? "",
                         }));
                     }
                 } else {
@@ -344,7 +348,7 @@ async function installPluginFromUrl(text: string): Promise<IInstallPluginResult[
     try {
         let urls: string[] = [];
         const inputUrl = text.trim();
-        if (text.endsWith(".json")) {
+        if (inputUrl.endsWith(".json")) {
             const jsonFile = (
                 await axios.get(inputUrl, {
                     headers: {
@@ -362,19 +366,23 @@ async function installPluginFromUrl(text: string): Promise<IInstallPluginResult[
              *      }]
              * }
              */
-            urls = (jsonFile?.plugins ?? []).map((_: any) => _.url);
+            urls = (jsonFile?.plugins ?? [])
+                .map((_: any) => _?.url?.trim?.())
+                .filter(Boolean);
         } else {
             urls = [inputUrl];
         }
-        return await Promise.all(
-            urls.map(url =>
-                PluginManager.installPluginFromUrl(url, {
+        const results: IInstallPluginResult[] = [];
+        for (let i = 0; i < urls.length; ++i) {
+            results.push(
+                await PluginManager.installPluginFromUrl(urls[i], {
                     notCheckVersion: Config.getConfig(
                         "basic.notCheckPluginVersion",
                     ),
                 }),
-            ),
-        );
+            );
+        }
+        return results;
     } catch (e: any) {
         return [{ success: false, message: e?.message, pluginUrl: text }];
     }
