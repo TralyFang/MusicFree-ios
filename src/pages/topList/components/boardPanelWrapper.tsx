@@ -11,11 +11,19 @@ export default function BoardPanelWrapper(props: IBoardPanelProps) {
     const { hash } = props ?? {};
     const topLists = useAtomValue(pluginsTopListAtom);
     const getTopList = useGetTopList();
-    const topListData = useMemo(() => topLists[hash], [topLists]);
+    const topListData = useMemo(() => topLists[hash], [topLists, hash]);
 
     useEffect(() => {
         getTopList(hash);
     }, []);
 
-    return <BoardPanel topListData={topListData} hash={hash} />;
+    return (
+        <BoardPanel
+            topListData={topListData}
+            hash={hash}
+            onRetry={() => {
+                getTopList(hash);
+            }}
+        />
+    );
 }
