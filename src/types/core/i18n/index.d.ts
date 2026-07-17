@@ -448,7 +448,9 @@ export interface ILanguageData {
     "panel.editMusicSheetInfo.sheetName": string; // 歌单名
     "panel.editMusicSheetInfo.toast.updateSuccess": string; // 更新歌单信息成功    // 面板相关 - 图片查看器
     "panel.imageViewer.saveImage": string; // 保存图片
+    "panel.imageViewer.savingImage": string; // 保存中
     "panel.imageViewer.saveImageSuccess": string; // 图片已保存
+    "panel.imageViewer.saveImageSuccessHint": string; // iOS 保存成功提示
     "panel.imageViewer.saveImageFail": string; // 保存图片失败
 
     // 面板相关 - 颜色选择器

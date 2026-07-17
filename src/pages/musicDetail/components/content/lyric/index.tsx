@@ -32,11 +32,15 @@ interface IProps {
 }
 
 const fontSizeMap = {
-    0: rpx(24),
-    1: rpx(30),
-    2: rpx(36),
-    3: rpx(42),
+    0: rpx(28),
+    1: rpx(34),
+    2: rpx(40),
+    3: rpx(46),
+    4: rpx(52),
+    5: rpx(58),
 } as Record<number, number>;
+
+const MAX_FONT_SIZE_KEY = 5;
 
 export default function Lyric(props: IProps) {
     const { onTurnPageClick } = props;
@@ -51,10 +55,14 @@ export default function Lyric(props: IProps) {
     const fontSizeKey = PersistStatus.useValue("lyric.detailFontSize", 1);
     const fontSizeStyle = useMemo(
         () => ({
-            fontSize: fontSizeMap[fontSizeKey!],
+            fontSize: fontSizeMap[fontSizeKey!] ?? fontSizeMap[1],
         }),
         [fontSizeKey],
     );
+    const highlightFontSize = useMemo(() => {
+        const key = Math.min((fontSizeKey ?? 1) + 2, MAX_FONT_SIZE_KEY);
+        return fontSizeMap[key];
+    }, [fontSizeKey]);
 
     const [draggingIndex, setDraggingIndex, setDraggingIndexImmi] =
         useDelayFalsy<number | undefined>(undefined, 2000);
@@ -307,6 +315,7 @@ export default function Lyric(props: IProps) {
                                         index={index}
                                         text={text}
                                         fontSize={fontSizeStyle.fontSize}
+                                        highlightFontSize={highlightFontSize}
                                         onLayout={handleLyricItemLayout}
                                         light={draggingIndex === index}
                                         highlight={

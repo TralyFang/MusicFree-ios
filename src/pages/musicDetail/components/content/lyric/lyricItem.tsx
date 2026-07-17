@@ -15,14 +15,28 @@ interface ILyricItemComponentProps {
     text?: string;
     // 字体大小
     fontSize?: number;
+    // 高亮时字体大小（当前播放行）
+    highlightFontSize?: number;
 
     onLayout?: (index: number, height: number) => void;
 }
 
 function _LyricItemComponent(props: ILyricItemComponentProps) {
-    const { light, highlight, text, onLayout, index, fontSize } = props;
+    const {
+        light,
+        highlight,
+        text,
+        onLayout,
+        index,
+        fontSize,
+        highlightFontSize,
+    } = props;
 
     const colors = useColors();
+    const baseSize = fontSize || fontSizeConst.content;
+    const activeSize = highlight
+        ? highlightFontSize || baseSize
+        : baseSize;
 
     return (
         <Text
@@ -34,7 +48,8 @@ function _LyricItemComponent(props: ILyricItemComponentProps) {
             style={[
                 lyricStyles.item,
                 {
-                    fontSize: fontSize || fontSizeConst.content,
+                    fontSize: activeSize,
+                    lineHeight: activeSize * 1.45,
                 },
                 highlight
                     ? [
@@ -58,7 +73,8 @@ const LyricItemComponent = memo(
         prev.highlight === curr.highlight &&
         prev.text === curr.text &&
         prev.index === curr.index &&
-        prev.fontSize === curr.fontSize,
+        prev.fontSize === curr.fontSize &&
+        prev.highlightFontSize === curr.highlightFontSize,
 );
 
 export default LyricItemComponent;
@@ -66,6 +82,7 @@ export default LyricItemComponent;
 const lyricStyles = StyleSheet.create({
     highlightItem: {
         opacity: 1,
+        fontWeight: "600",
     },
     item: {
         color: "white",

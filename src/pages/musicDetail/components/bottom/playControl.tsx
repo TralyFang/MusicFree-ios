@@ -84,7 +84,7 @@ export default function () {
 const style = StyleSheet.create({
     wrapper: {
         width: "100%",
-        marginTop: rpx(36),
+        marginTop: rpx(24),
         height: rpx(100),
         flexDirection: "row",
         justifyContent: "space-around",

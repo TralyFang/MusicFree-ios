@@ -44,6 +44,10 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>MusicFree 需要将封面图片保存到你的相册</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>MusicFree 需要访问相册以保存封面图片</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
