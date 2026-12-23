@@ -5,6 +5,7 @@
       2,
       "always",
       [
+        "build",
         "ci",
         "chore",
         "docs",
