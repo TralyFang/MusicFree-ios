@@ -36,7 +36,7 @@ export const checkUpdateAndShowResult = (
     });
 };
 
-export default function (callOnMount = true) {
+export default function (callOnMount = false) {
     useEffect(() => {
         if (callOnMount) {
             checkUpdateAndShowResult(false, true);
