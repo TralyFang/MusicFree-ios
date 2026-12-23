@@ -76,6 +76,8 @@ interface RouterParams extends RouterParamsBase {
     "search-music-list": {
         musicList: IMusic.IMusicItem[] | null;
         musicSheet?: IMusic.IMusicSheetItem;
+        /** 是否为本地音乐智能搜索（展示搜索历史与快捷筛选） */
+        smart?: boolean;
     };
     "music-list-editor": {
         musicSheet?: Partial<IMusic.IMusicSheetItem>;

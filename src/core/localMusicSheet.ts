@@ -6,6 +6,7 @@ import {
 import pathConst from "@/constants/pathConst";
 import { IBasicMeta } from "@/native/mp3Util";
 import {
+    getDirectory,
     getFileName,
     pathExists,
     stripFileScheme,
@@ -15,9 +16,11 @@ import {
     getLocalPath,
     isSameMediaItem,
 } from "@/utils/mediaUtils";
+import PersistStatus from "@/utils/persistStatus";
 import StateMapper from "@/utils/stateMapper";
 import { getStorage, setStorage } from "@/utils/storage";
 import CryptoJs from "crypto-js";
+import mp3Util from "@/native/mp3Util";
 import { nanoid } from "nanoid";
 import { useEffect, useState } from "react";
 import { ReadDirItem, readDir, unlink } from "react-native-fs";
@@ -35,6 +38,78 @@ export async function setup() {
         await setStorage(StorageKeys.LocalMusicSheet, []);
     }
     localSheetStateMapper.notify();
+    // 异步回填老数据的专辑/歌手/时长，不阻塞启动
+    backfillLocalMeta().catch(() => {});
+}
+
+/** 批量读取本地音频元数据；原生模块不可用时静默降级为空 */
+async function readMediaMetas(paths: string[]): Promise<IBasicMeta[]> {
+    if (!mp3Util?.getMediaMeta || paths.length === 0) {
+        return paths.map(() => ({}));
+    }
+    try {
+        const metas = await mp3Util.getMediaMeta(paths.map(stripFileScheme));
+        if (!Array.isArray(metas)) {
+            return paths.map(() => ({}));
+        }
+        return paths.map((_, index) => metas[index] ?? {});
+    } catch {
+        return paths.map(() => ({}));
+    }
+}
+
+/** 为已收录但缺少专辑名的本地音乐回填元数据（仅执行一次） */
+async function backfillLocalMeta() {
+    if (!mp3Util?.getMediaMeta || PersistStatus.get("local.metaBackfilled")) {
+        return;
+    }
+    const missing = localSheet.filter(mi => {
+        const localPath = getLocalPath(mi);
+        return (
+            localPath &&
+            !localPath.startsWith("content://") &&
+            (!mi.album || mi.album === "未知专辑")
+        );
+    });
+    let changed = false;
+    for (let i = 0; i < missing.length; i += groupNum) {
+        const batch = missing.slice(i, i + groupNum);
+        const metas = await readMediaMetas(
+            batch.map(mi => getLocalPath(mi) as string),
+        );
+        batch.forEach((mi, index) => {
+            const meta = metas[index];
+            if (!meta) {
+                return;
+            }
+            const localPath = getLocalPath(mi);
+            const fileName = localPath ? getFileName(localPath, true) : "";
+            if (meta.album && mi.album !== meta.album) {
+                mi.album = meta.album;
+                changed = true;
+            }
+            if (meta.title && (!mi.title || mi.title === fileName)) {
+                mi.title = meta.title;
+                changed = true;
+            }
+            if (meta.artist && (!mi.artist || mi.artist === "未知歌手")) {
+                mi.artist = meta.artist;
+                changed = true;
+            }
+            if (!mi.duration && meta.duration) {
+                const duration = parseInt(meta.duration, 10) / 1000;
+                if (duration > 0) {
+                    mi.duration = duration;
+                    changed = true;
+                }
+            }
+        });
+    }
+    if (changed) {
+        await saveLocalSheet();
+        localSheetStateMapper.notify();
+    }
+    PersistStatus.set("local.metaBackfilled", true);
 }
 
 /** 按下载文件名反查磁盘文件，用于修复 iOS 容器路径变化后的失效记录 */
@@ -230,16 +305,15 @@ async function importLocal(_folderPaths: string[]) {
     if (token !== importToken) {
         throw new Error("Import Broken");
     }
-    // 分组请求，不然序列化可能出问题
+    // 分组读取音频元数据（ID3 / MP4 tag），一次批量不宜过多
     let metas: IBasicMeta[] = [];
     const groups = Math.ceil(musicList.length / groupNum);
     for (let i = 0; i < groups; ++i) {
-    // todo: 添加 ios metas获取
-    //     metas = metas.concat(
-    //         await mp3Util.getMediaMeta(
-    //             musicList.slice(i * groupNum, (i + 1) * groupNum),
-    //         ),
-    //     );
+        const batch = musicList.slice(i * groupNum, (i + 1) * groupNum);
+        metas = metas.concat(await readMediaMetas(batch));
+        if (token !== importToken) {
+            throw new Error("Import Broken");
+        }
     }
     if (token !== importToken) {
         throw new Error("Import Broken");
@@ -300,6 +374,111 @@ function getMusicList() {
     return localSheet;
 }
 
+/** 本地音乐分组维度 */
+export type LocalMusicGroupBy = "folder" | "album";
+export interface ILocalMusicGroup {
+    /** 分组唯一标识：文件夹路径或专辑名 */
+    key: string;
+    /** 展示名称 */
+    title: string;
+    /** 补充说明：文件夹相对路径 */
+    subtitle?: string;
+    musicList: IMusic.IMusicItem[];
+}
+
+function compareText(a: string, b: string) {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** 获取本地音乐所在文件夹路径；content:// 等虚拟路径返回 null */
+export function getFolderPath(musicItem: IMusic.IMusicItem): string | null {
+    const localPath = getLocalPath(musicItem);
+    if (!localPath || localPath.startsWith("content://")) {
+        return null;
+    }
+    const dir = getDirectory(localPath);
+    return dir && dir !== localPath ? dir : null;
+}
+
+/** 获取与指定本地音乐同文件夹的所有已收录音乐，按文件名排序 */
+export function getFolderMusicList(
+    musicItem: IMusic.IMusicItem,
+): IMusic.IMusicItem[] {
+    const folderPath = getFolderPath(musicItem);
+    if (!folderPath) {
+        return [musicItem];
+    }
+    const result = localSheet.filter(_ => getFolderPath(_) === folderPath);
+    if (!result.some(_ => isSameMediaItem(_, musicItem))) {
+        result.push(musicItem);
+    }
+    return result.sort((a, b) =>
+        compareText(
+            getFileName(getLocalPath(a) ?? ""),
+            getFileName(getLocalPath(b) ?? ""),
+        ),
+    );
+}
+
+/** 按文件夹或专辑对本地音乐分组 */
+export function getLocalMusicGroups(
+    musicList: IMusic.IMusicItem[],
+    by: LocalMusicGroupBy,
+): ILocalMusicGroup[] {
+    const map = new Map<string, ILocalMusicGroup>();
+    for (const item of musicList) {
+        let key: string;
+        let title: string;
+        let subtitle: string | undefined;
+        if (by === "folder") {
+            const folderPath = getFolderPath(item);
+            key = folderPath ?? "未知文件夹";
+            title = folderPath ? getFileName(folderPath) : "未知文件夹";
+            if (folderPath?.startsWith(pathConst.basePath)) {
+                subtitle =
+                    folderPath.slice(pathConst.basePath.length).replace(/^\/+/, "") ||
+                    pathConst.basePath;
+            } else {
+                subtitle = folderPath ?? undefined;
+            }
+        } else {
+            key = item.album?.trim() || "未知专辑";
+            title = key;
+        }
+        let group = map.get(key);
+        if (!group) {
+            group = { key, title, subtitle, musicList: [] };
+            map.set(key, group);
+        }
+        group.musicList.push(item);
+    }
+
+    const unknownTitle = by === "folder" ? "未知文件夹" : "未知专辑";
+    return [...map.values()]
+        .map(group => ({
+            ...group,
+            musicList: group.musicList.sort((a, b) =>
+                compareText(
+                    by === "folder"
+                        ? getFileName(getLocalPath(a) ?? "") || a.title
+                        : a.title ?? "",
+                    by === "folder"
+                        ? getFileName(getLocalPath(b) ?? "") || b.title
+                        : b.title ?? "",
+                ),
+            ),
+        }))
+        .sort((a, b) => {
+            if (a.title === unknownTitle) {
+                return 1;
+            }
+            if (b.title === unknownTitle) {
+                return -1;
+            }
+            return compareText(a.key, b.key);
+        });
+}
+
 async function updateMusicList(newSheet: IMusic.IMusicItem[]) {
     const _localSheet = [...newSheet];
     try {
@@ -322,6 +501,9 @@ const LocalMusicSheet = {
     getMusicList,
     useMusicList: localSheetStateMapper.useMappedState,
     updateMusicList,
+    getFolderPath,
+    getFolderMusicList,
+    getLocalMusicGroups,
 };
 
 export default LocalMusicSheet;

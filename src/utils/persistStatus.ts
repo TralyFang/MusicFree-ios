@@ -38,6 +38,10 @@ interface IPersistStatus {
     "lyric.showTranslation": boolean;
     /** 歌词-详情页字体大小 */
     "lyric.detailFontSize": number;
+    /** 是否已完成本地音乐元数据回填 */
+    "local.metaBackfilled": boolean;
+    /** 列表内搜索历史 */
+    "searchMusicList.history": string[];
 }
 
 function set<K extends keyof IPersistStatus>(

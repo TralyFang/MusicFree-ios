@@ -129,6 +129,7 @@ export default function MusicList(props: IMusicListProps) {
                                 if (onItemPress) {
                                     onItemPress(musicItem, musicList);
                                 } else {
+                                    // 本地音乐由播放器自动关联同文件夹列表
                                     TrackPlayer.playWithReplacePlayList(
                                         musicItem,
                                         musicList ?? [musicItem],

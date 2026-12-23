@@ -96,6 +96,12 @@ export interface ILanguageData {
     "localMusic.scanLocalMusic": string; // 扫描本地音乐
     "localMusic.beginScan": string; // 开始扫描
     "localMusic.downloadList": string; // 下载列表
+    "localMusic.tabAll": string; // 全部
+    "localMusic.tabFolder": string; // 文件夹
+    "localMusic.tabAlbum": string; // 专辑
+    "localMusic.songCount": string; // 歌曲数量
+    "localMusic.unknownFolder": string; // 未知文件夹
+    "localMusic.unknownAlbum": string; // 未知专辑
 
     // 歌词相关
     "lyric.lyricLinkedFrom": string; // 歌词来自
@@ -122,6 +128,11 @@ export interface ILanguageData {
     // 搜索音乐列表相关
     "searchMusicList.searchPlaceHolder": string; // 搜索音乐
     "searchMusicList.searchLabel.a11y": string; // 搜索音乐标签
+    "searchMusicList.smartPlaceHolder": string; // 智能搜索提示
+    "searchMusicList.history": string; // 搜索历史
+    "searchMusicList.clearHistory": string; // 清空历史
+    "searchMusicList.quickFilter": string; // 快捷筛选
+    "searchMusicList.noResult": string; // 无匹配结果
 
     // 搜索页面相关
     "searchPage.searchPlaceHolder": string; // 搜索
