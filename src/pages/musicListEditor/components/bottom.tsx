@@ -2,7 +2,7 @@ import Icon, { IIconName } from "@/components/base/icon.tsx";
 import ThemeText from "@/components/base/themeText";
 import { showPanel } from "@/components/panels/usePanel";
 import { iconSizeConst } from "@/constants/uiConst";
-import downloader from "@/core/downloader";
+import downloader, { getDownloadSheetName } from "@/core/downloader";
 import { useI18N } from "@/core/i18n";
 import { useParams } from "@/core/router";
 import TrackPlayer from "@/core/trackPlayer";
@@ -69,7 +69,12 @@ export default function Bottom() {
                 title={t("common.download")}
                 onPress={() => {
                     if (selectedItems.length) {
-                        downloader.download(selectedItems);
+                        // 记录下载来源歌单名，本地音乐按歌单分类
+                        downloader.download(
+                            selectedItems,
+                            undefined,
+                            getDownloadSheetName(musicSheet),
+                        );
                         Toast.success(
                             t("toast.beginDownload"),
                         );

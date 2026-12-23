@@ -6,7 +6,6 @@ import {
 import pathConst from "@/constants/pathConst";
 import { IBasicMeta } from "@/native/mp3Util";
 import {
-    getDirectory,
     getFileName,
     pathExists,
     stripFileScheme,
@@ -374,41 +373,52 @@ function getMusicList() {
     return localSheet;
 }
 
-/** 本地音乐分组维度 */
-export type LocalMusicGroupBy = "folder" | "album";
+/** 本地音乐分组维度：下载来源歌单 / 专辑 */
+export type LocalMusicGroupBy = "sheet" | "album";
 export interface ILocalMusicGroup {
-    /** 分组唯一标识：文件夹路径或专辑名 */
+    /** 分组唯一标识：歌单名或专辑名 */
     key: string;
     /** 展示名称 */
     title: string;
-    /** 补充说明：文件夹相对路径 */
+    /** 补充说明 */
     subtitle?: string;
     musicList: IMusic.IMusicItem[];
 }
+
+/** 未记录来源歌单的分组标题 */
+const UNCATEGORIZED_SHEET_TITLE = "未分类";
+const UNCATEGORIZED_SHEET_KEY = "__uncategorized__";
 
 function compareText(a: string, b: string) {
     return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** 获取本地音乐所在文件夹路径；content:// 等虚拟路径返回 null */
-export function getFolderPath(musicItem: IMusic.IMusicItem): string | null {
-    const localPath = getLocalPath(musicItem);
-    if (!localPath || localPath.startsWith("content://")) {
+/** 获取本地音乐记录的下载来源歌单名；无来源（扫描导入/旧数据）返回 null */
+export function getLocalSheetName(
+    musicItem: IMusic.IMusicItem,
+): string | null {
+    const sheetName = musicItem?.[internalSerializeKey]?.sheetName;
+    if (typeof sheetName !== "string") {
         return null;
     }
-    const dir = getDirectory(localPath);
-    return dir && dir !== localPath ? dir : null;
+    const trimmed = sheetName.trim();
+    return trimmed || null;
 }
 
-/** 获取与指定本地音乐同文件夹的所有已收录音乐，按文件名排序 */
-export function getFolderMusicList(
+/** 获取与指定本地音乐同来源歌单的所有已收录音乐；无来源歌单时返回 null，保持原有播放列表 */
+export function getSheetMusicList(
     musicItem: IMusic.IMusicItem,
-): IMusic.IMusicItem[] {
-    const folderPath = getFolderPath(musicItem);
-    if (!folderPath) {
-        return [musicItem];
+): IMusic.IMusicItem[] | null {
+    // 传入的可能是歌单/历史中的原始音乐对象，先解析到本地记录以拿到来源歌单名
+    const localItem =
+        localSheet.find(_ => isSameMediaItem(_, musicItem)) ?? musicItem;
+    const sheetName = getLocalSheetName(localItem);
+    if (!sheetName) {
+        return null;
     }
-    const result = localSheet.filter(_ => getFolderPath(_) === folderPath);
+    const result = localSheet.filter(
+        _ => getLocalSheetName(_) === sheetName,
+    );
     if (!result.some(_ => isSameMediaItem(_, musicItem))) {
         result.push(musicItem);
     }
@@ -420,7 +430,7 @@ export function getFolderMusicList(
     );
 }
 
-/** 按文件夹或专辑对本地音乐分组 */
+/** 按下载来源歌单或专辑对本地音乐分组 */
 export function getLocalMusicGroups(
     musicList: IMusic.IMusicItem[],
     by: LocalMusicGroupBy,
@@ -429,43 +439,29 @@ export function getLocalMusicGroups(
     for (const item of musicList) {
         let key: string;
         let title: string;
-        let subtitle: string | undefined;
-        if (by === "folder") {
-            const folderPath = getFolderPath(item);
-            key = folderPath ?? "未知文件夹";
-            title = folderPath ? getFileName(folderPath) : "未知文件夹";
-            if (folderPath?.startsWith(pathConst.basePath)) {
-                subtitle =
-                    folderPath.slice(pathConst.basePath.length).replace(/^\/+/, "") ||
-                    pathConst.basePath;
-            } else {
-                subtitle = folderPath ?? undefined;
-            }
+        if (by === "sheet") {
+            const sheetName = getLocalSheetName(item);
+            key = sheetName ?? UNCATEGORIZED_SHEET_KEY;
+            title = sheetName ?? UNCATEGORIZED_SHEET_TITLE;
         } else {
             key = item.album?.trim() || "未知专辑";
             title = key;
         }
         let group = map.get(key);
         if (!group) {
-            group = { key, title, subtitle, musicList: [] };
+            group = { key, title, musicList: [] };
             map.set(key, group);
         }
         group.musicList.push(item);
     }
 
-    const unknownTitle = by === "folder" ? "未知文件夹" : "未知专辑";
+    const unknownTitle =
+        by === "sheet" ? UNCATEGORIZED_SHEET_TITLE : "未知专辑";
     return [...map.values()]
         .map(group => ({
             ...group,
             musicList: group.musicList.sort((a, b) =>
-                compareText(
-                    by === "folder"
-                        ? getFileName(getLocalPath(a) ?? "") || a.title
-                        : a.title ?? "",
-                    by === "folder"
-                        ? getFileName(getLocalPath(b) ?? "") || b.title
-                        : b.title ?? "",
-                ),
+                compareText(a.title ?? "", b.title ?? ""),
             ),
         }))
         .sort((a, b) => {
@@ -501,8 +497,8 @@ const LocalMusicSheet = {
     getMusicList,
     useMusicList: localSheetStateMapper.useMappedState,
     updateMusicList,
-    getFolderPath,
-    getFolderMusicList,
+    getLocalSheetName,
+    getSheetMusicList,
     getLocalMusicGroups,
 };
 

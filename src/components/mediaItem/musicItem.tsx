@@ -48,7 +48,7 @@ export default function MusicItem(props: IMusicItemProps) {
                 if (onItemPress) {
                     onItemPress(musicItem);
                 } else if (LocalMusicSheet.isLocalMusic(musicItem)) {
-                    // 本地音乐点击播放时，由播放器自动关联同文件夹列表
+                    // 本地音乐点击播放时，由播放器自动关联来源歌单列表
                     TrackPlayer.playWithReplacePlayList(musicItem, [musicItem]);
                 } else {
                     TrackPlayer.play(musicItem);

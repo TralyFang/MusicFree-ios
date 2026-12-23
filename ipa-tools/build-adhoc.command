@@ -1,13 +1,16 @@
 #!/bin/bash
-# 双击运行：执行 ios/build-adhoc.sh 生成 Ad Hoc IPA
+# 双击运行：生成 Ad Hoc 方式签名的 IPA（默认 <Scheme>-adhoc.ipa，输出到项目 build/adhoc）
 #
-# 等价于终端执行：./ios/build-adhoc.sh
-# 支持环境变量：EXPORT_METHOD / IPA_NAME / TEAM_ID / OUTPUT_DIR / NO_WATCHMAN
+# 通用版：放到任意项目内（推荐任意子目录，脚本会向上查找含 ios/*.xcworkspace 或 ios/*.xcodeproj 的目录）。
+# 等价于终端执行：./build-adhoc.sh
+# 支持环境变量：EXPORT_METHOD / IPA_NAME / TEAM_ID / OUTPUT_DIR / PROJECT_ROOT / NO_WATCHMAN
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BUILD_SCRIPT="${BUILD_SCRIPT:-$SCRIPT_DIR/ios/build-adhoc.sh}"
+BUILD_SCRIPT="${BUILD_SCRIPT:-$SCRIPT_DIR/build-adhoc.sh}"
+RESULT_FILE="$(mktemp "${TMPDIR:-/tmp}/ipa-build-result.XXXXXX")"
+trap 'rm -f "$RESULT_FILE"' EXIT
 
 pause() {
     if [[ -t 0 ]]; then
@@ -31,6 +34,8 @@ if [[ "${NO_WATCHMAN:-0}" != "1" && "${NODE_OPTIONS:-}" == *WorkBuddy* ]]; then
     unset NODE_OPTIONS
 fi
 
+export IPA_RESULT_FILE="$RESULT_FILE"
+
 echo "🚀 开始生成 Ad Hoc IPA（首次或依赖变化时耗时较长，请耐心等待）…"
 echo
 cd "$SCRIPT_DIR" || exit 1
@@ -43,11 +48,11 @@ else
     RC=$?
     echo
     echo "❌ 打包失败。若是 No Accounts / No signing certificate \"iOS Distribution\" found，"
-    echo "   请先在 Xcode → Settings（⌘,）→ Accounts 重新登录 1033147540@qq.com，再双击本脚本重试。"
+    echo "   请先在 Xcode → Settings（⌘,）→ Accounts 重新登录对应开发者账号，再双击本脚本重试。"
 fi
 
-IPA="$SCRIPT_DIR/build/adhoc/${IPA_NAME:-MusicFree-adhoc.ipa}"
-if [[ $RC -eq 0 && -f "$IPA" ]]; then
+IPA="$(head -n 1 "$RESULT_FILE" 2>/dev/null || true)"
+if [[ $RC -eq 0 && -n "$IPA" && -f "$IPA" ]]; then
     SIZE="$(du -h "$IPA" | cut -f1 | tr -d ' ')"
     echo "📦 IPA: $IPA ($SIZE)"
     if [[ -t 0 ]]; then

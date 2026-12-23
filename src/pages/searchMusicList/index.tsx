@@ -95,7 +95,7 @@ export default function SearchMusicList() {
         smart &&
         filterOptions &&
         (history.length > 0 ||
-            filterOptions.folders.length > 0 ||
+            filterOptions.sheets.length > 0 ||
             filterOptions.albums.length > 0);
 
     return (
@@ -161,16 +161,16 @@ export default function SearchMusicList() {
                             </View>
                         </View>
                     ) : null}
-                    {filterOptions.folders.length ? (
+                    {filterOptions.sheets.length ? (
                         <View style={styles.section}>
                             <ThemeText
                                 fontSize="description"
                                 fontWeight="semibold"
                                 fontColor="textSecondary">
-                                {t("localMusic.tabFolder")}
+                                {t("localMusic.tabSheet")}
                             </ThemeText>
                             <View style={styles.chipContainer}>
-                                {renderChips(filterOptions.folders, "folder")}
+                                {renderChips(filterOptions.sheets, "sheet")}
                             </View>
                         </View>
                     ) : null}

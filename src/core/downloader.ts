@@ -1,4 +1,9 @@
-import { internalSerializeKey, supportLocalMediaType } from "@/constants/commonConst";
+import {
+    internalSerializeKey,
+    localMusicSheetId,
+    musicHistorySheetId,
+    supportLocalMediaType,
+} from "@/constants/commonConst";
 import pathConst from "@/constants/pathConst";
 import { IAppConfig } from "@/types/core/config";
 import { IInjectable } from "@/types/infra";
@@ -73,6 +78,8 @@ interface IDownloadTaskInfo {
     downloadedSize?: number;
     // 音乐信息
     musicItem: IMusic.IMusicItem;
+    // 下载来源歌单名，用于本地音乐按歌单分类
+    sheetName?: string;
     // 如果下载失败，下载失败的原因
     errorReason?: DownloadFailReason;
 }
@@ -333,6 +340,9 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
                 ...musicItem,
                 [internalSerializeKey]: {
                     localPath: targetDownloadPath,
+                    ...(nextTask.sheetName
+                        ? { sheetName: nextTask.sheetName }
+                        : {}),
                 },
             });
 
@@ -362,7 +372,11 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         }
     }
 
-    download(musicItems: IMusic.IMusicItem | IMusic.IMusicItem[], quality?: IMusic.IQualityKey) {
+    download(
+        musicItems: IMusic.IMusicItem | IMusic.IMusicItem[],
+        quality?: IMusic.IQualityKey,
+        sheetName?: string,
+    ) {
         if (network.isOffline) {
             this.emit(DownloaderEvent.DownloadError, DownloadFailReason.NetworkOffline);
             return;
@@ -396,6 +410,7 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
                 filename: Downloader.generateFilename(m),
                 quality: quality,
                 musicItem: m,
+                sheetName: sheetName?.trim() || undefined,
             });
 
             return true;
@@ -433,6 +448,23 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
 
 
 const downloader = new Downloader();
+
+/** 解析下载来源歌单名；本地音乐、播放历史等虚拟歌单不参与歌单分类 */
+export function getDownloadSheetName(
+    musicSheet?: { id?: string; title?: string } | null,
+): string | undefined {
+    if (!musicSheet?.title) {
+        return undefined;
+    }
+    if (
+        musicSheet.id === localMusicSheetId ||
+        musicSheet.id === musicHistorySheetId
+    ) {
+        return undefined;
+    }
+    return musicSheet.title;
+}
+
 export default downloader;
 
 export function useDownloadTask(musicItem: IMusic.IMusicItem) {

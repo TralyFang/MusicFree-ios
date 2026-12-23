@@ -42,8 +42,8 @@ export default function LocalMusicGroupList(
                         ]}>
                         <Icon
                             name={
-                                groupBy === "folder"
-                                    ? "folder-music-outline"
+                                groupBy === "sheet"
+                                    ? "playlist"
                                     : "album-outline"
                             }
                             size={rpx(44)}

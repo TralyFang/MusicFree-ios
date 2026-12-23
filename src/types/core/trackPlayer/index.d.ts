@@ -143,7 +143,7 @@ export interface ITrackPlayer extends IInjectable, EventEmitter<{
     playWithReplacePlayList(
         musicItem: IMusic.IMusicItem,
         newPlayList: IMusic.IMusicItem[],
-        respectLocalFolder?: boolean
+        respectLocalSheet?: boolean
     ): Promise<void>;
 
     /**

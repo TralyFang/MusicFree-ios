@@ -1,20 +1,19 @@
 #!/bin/bash
-# 双击运行：生成 Development 方式签名的 IPA（build/adhoc/MusicFree-dev.ipa）
+# 双击运行：生成 Development 方式签名的 IPA（默认 <Scheme>-dev.ipa，输出到项目 build/adhoc）
 #
 # 与 build-adhoc.command 共用同一条 Release 归档链路，只把导出方式换成 development；
 # 当 Xcode 账号的 Distribution 证书凭据未刷新时，dev 包可直接导出并安装到已注册设备。
 #
-# 等价于终端执行：
-#   EXPORT_METHOD=development IPA_NAME=MusicFree-dev.ipa ./ios/build-adhoc.sh
-#
-# 支持环境变量：IPA_NAME / OUTPUT_DIR / TEAM_ID / NO_WATCHMAN
+# 通用版：放到任意项目内（推荐任意子目录，脚本会向上查找含 ios/*.xcworkspace 或 ios/*.xcodeproj 的目录）。
+# 等价于终端执行：EXPORT_METHOD=development ./build-adhoc.sh
+# 支持环境变量：IPA_NAME / OUTPUT_DIR / TEAM_ID / PROJECT_ROOT / NO_WATCHMAN
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BUILD_SCRIPT="${BUILD_SCRIPT:-$SCRIPT_DIR/ios/build-adhoc.sh}"
-IPA_NAME="${IPA_NAME:-MusicFree-dev.ipa}"
-OUTPUT_DIR="${OUTPUT_DIR:-$SCRIPT_DIR/build/adhoc}"
+BUILD_SCRIPT="${BUILD_SCRIPT:-$SCRIPT_DIR/build-adhoc.sh}"
+RESULT_FILE="$(mktemp "${TMPDIR:-/tmp}/ipa-build-result.XXXXXX")"
+trap 'rm -f "$RESULT_FILE"' EXIT
 
 pause() {
     if [[ -t 0 ]]; then
@@ -38,15 +37,14 @@ if [[ "${NO_WATCHMAN:-0}" != "1" && "${NODE_OPTIONS:-}" == *WorkBuddy* ]]; then
     unset NODE_OPTIONS
 fi
 
-# 以 development 方式导出，产物固定为 MusicFree-dev.ipa
+# 以 development 方式导出
 export EXPORT_METHOD="${EXPORT_METHOD:-development}"
-export IPA_NAME
-export OUTPUT_DIR
+export IPA_RESULT_FILE="$RESULT_FILE"
 
 echo "🚀 开始生成 Development IPA（首次或依赖变化时耗时较长，请耐心等待）…"
 echo
-
 cd "$SCRIPT_DIR" || exit 1
+
 RC=0
 if "$BUILD_SCRIPT" "$@"; then
     echo
@@ -55,12 +53,12 @@ else
     RC=$?
     echo
     echo "❌ 打包失败。若提示 No Accounts / signing certificate，请先在"
-    echo "   Xcode → Settings（⌘,）→ Accounts 重新登录 1033147540@qq.com 后重试；"
+    echo "   Xcode → Settings（⌘,）→ Accounts 重新登录对应开发者账号后重试；"
     echo "   若提示描述文件不包含设备，请确认该 iPhone 的 UDID 已在开发者后台注册。"
 fi
 
-IPA="$OUTPUT_DIR/$IPA_NAME"
-if [[ $RC -eq 0 && -f "$IPA" ]]; then
+IPA="$(head -n 1 "$RESULT_FILE" 2>/dev/null || true)"
+if [[ $RC -eq 0 && -n "$IPA" && -f "$IPA" ]]; then
     SIZE="$(du -h "$IPA" | cut -f1 | tr -d ' ')"
     echo "📦 IPA: $IPA ($SIZE)"
     if [[ -t 0 ]]; then

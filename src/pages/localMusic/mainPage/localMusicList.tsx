@@ -21,7 +21,7 @@ export default function LocalMusicList() {
     const musicList = LocalMusicSheet.useMusicList();
     const { t } = useI18N();
     const colors = useColors();
-    const [viewMode, setViewMode] = useState<ILocalViewMode>("folder");
+    const [viewMode, setViewMode] = useState<ILocalViewMode>("sheet");
     const [selectedGroup, setSelectedGroup] = useState<ILocalMusicGroup | null>(
         null,
     );
@@ -36,7 +36,7 @@ export default function LocalMusicList() {
 
     const tabs: Array<{ key: ILocalViewMode; title: string }> = [
         { key: "all", title: t("localMusic.tabAll") },
-        { key: "folder", title: t("localMusic.tabFolder") },
+        { key: "sheet", title: t("localMusic.tabSheet") },
         { key: "album", title: t("localMusic.tabAlbum") },
     ];
 

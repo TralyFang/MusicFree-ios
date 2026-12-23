@@ -1,4 +1,5 @@
-import { getDirectory, getFileName } from "@/utils/fileUtils";
+import { internalSerializeKey } from "@/constants/commonConst";
+import { getFileName } from "@/utils/fileUtils";
 import { getLocalPath } from "@/utils/mediaUtils";
 import { pinyin } from "pinyin-pro";
 
@@ -62,18 +63,16 @@ export function getMusicSearchFields(
     }
     const localPath = getLocalPath(musicItem) ?? "";
     const fileName = localPath ? getFileName(localPath, true) : "";
-    const folderPath =
-        localPath && !localPath.startsWith("content://")
-            ? getDirectory(localPath)
-            : "";
-    const folderName = folderPath ? getFileName(folderPath) : "";
+    const sheetName = String(
+        musicItem?.[internalSerializeKey]?.sheetName ?? "",
+    ).trim();
 
     const fields = [
         buildField(musicItem.title, 120),
         buildField(fileName, 100),
         buildField(musicItem.artist, 70),
+        buildField(sheetName, 60),
         buildField(musicItem.album, 50),
-        buildField(folderName, 30),
         buildField(musicItem.platform, 10),
     ];
     fieldsCache.set(musicItem, fields);
@@ -164,7 +163,7 @@ function matchToken(token: string, field: ISearchField): number {
 }
 
 /**
- * 智能搜索：多关键词空格分词（AND），覆盖歌名/文件名/歌手/专辑/文件夹，
+ * 智能搜索：多关键词空格分词（AND），覆盖歌名/文件名/歌手/歌单/专辑，
  * 支持拼音全拼、首字母与轻度模糊容错，并按匹配度排序。
  */
 export function smartSearchMusic(
@@ -212,20 +211,19 @@ export interface ISmartFilterOption {
     count: number;
 }
 
-/** 供快捷筛选使用的文件夹 / 专辑选项 */
+/** 供快捷筛选使用的歌单 / 专辑选项 */
 export function getSmartFilterOptions(musicList: IMusic.IMusicItem[]): {
-    folders: ISmartFilterOption[];
+    sheets: ISmartFilterOption[];
     albums: ISmartFilterOption[];
 } {
-    const folders = new Map<string, number>();
+    const sheets = new Map<string, number>();
     const albums = new Map<string, number>();
     for (const item of musicList) {
-        const localPath = getLocalPath(item);
-        if (localPath && !localPath.startsWith("content://")) {
-            const folderName = getFileName(getDirectory(localPath));
-            if (folderName) {
-                folders.set(folderName, (folders.get(folderName) ?? 0) + 1);
-            }
+        const sheetName = String(
+            item?.[internalSerializeKey]?.sheetName ?? "",
+        ).trim();
+        if (sheetName) {
+            sheets.set(sheetName, (sheets.get(sheetName) ?? 0) + 1);
         }
         const album = item.album?.trim();
         if (album) {
@@ -237,7 +235,7 @@ export function getSmartFilterOptions(musicList: IMusic.IMusicItem[]): {
             .map(([label, count]) => ({ label, count }))
             .sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1));
     return {
-        folders: toOptions(folders),
+        sheets: toOptions(sheets),
         albums: toOptions(albums),
     };
 }

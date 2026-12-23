@@ -29,6 +29,7 @@ export default function MusicSheetPage(props: IMusicSheetPageProps) {
             <NavBar
                 musicList={musicList ?? sheetInfo?.musicList ?? []}
                 navTitle={navTitle}
+                sheetTitle={sheetInfo?.title}
             />
             <SheetMusicList
                 canStar={canStar}

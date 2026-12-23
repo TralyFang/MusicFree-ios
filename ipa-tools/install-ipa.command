@@ -1,8 +1,11 @@
 #!/bin/bash
 # 双击运行：把 IPA 安装到已连接的 iPhone
 #
-# 默认在项目目录下查找：优先 MusicFree-adhoc.ipa，没有则用 MusicFree-dev.ipa
-# 也支持命令行指定目录或 IPA 文件：
+# 通用版：放到任意项目内（通常与打包脚本同目录），自动向上查找含 ios/ 工程的项目根，
+# 在项目 build/adhoc 等目录中按优先级找包：*-adhoc.ipa（取最新）> *-dev.ipa（取最新）> 目录内唯一 .ipa。
+#
+# 用法：
+#   ./install-ipa.command                 # 自动查找项目内的 IPA
 #   ./install-ipa.command [目录或 ipa 路径]
 #
 # 前提：Xcode 已安装；手机已解锁、数据线连接并信任此电脑；设备 UDID 已在描述文件注册列表内。
@@ -36,15 +39,62 @@ fail() {
     exit 1
 }
 
-# 在目录内按优先级找 IPA：MusicFree-adhoc.ipa > MusicFree-dev.ipa > 目录内唯一 .ipa
-find_ipa_in_dir() {
-    local dir="$1" name f count=0 single=""
-    for name in "MusicFree-adhoc.ipa" "MusicFree-dev.ipa"; do
-        if [[ -f "$dir/$name" ]]; then
-            echo "$dir/$name"
+# 目录是否像一个 iOS 项目根（存在非 Pods 的 xcworkspace/xcodeproj）
+is_project_root() {
+    local root="$1" f base
+    [[ -d "$root/ios" ]] || return 1
+    for f in "$root/ios"/*.xcworkspace "$root/ios"/*.xcodeproj; do
+        [[ -e "$f" ]] || continue
+        base="$(basename "$f")"
+        [[ "$base" == "Pods.xcworkspace" || "$base" == "Pods.xcodeproj" ]] && continue
+        return 0
+    done
+    return 1
+}
+
+# 从给定目录逐级向上查找项目根
+find_project_root() {
+    local dir="$1"
+    [[ -n "$dir" && -d "$dir" ]] || return 1
+    dir="$(cd "$dir" && pwd)"
+    while [[ -n "$dir" ]]; do
+        if is_project_root "$dir"; then
+            printf '%s\n' "$dir"
             return 0
         fi
+        [[ "$dir" == "/" ]] && break
+        dir="$(dirname "$dir")"
     done
+    return 1
+}
+
+# 在目录内按优先级找 IPA：最新 *-adhoc.ipa > 最新 *-dev.ipa > 目录内唯一 .ipa
+find_ipa_in_dir() {
+    local dir="$1" f best="" count=0 single=""
+    [[ -d "$dir" ]] || return 1
+
+    for f in "$dir"/*-adhoc.ipa; do
+        [[ -f "$f" ]] || continue
+        if [[ -z "$best" || "$f" -nt "$best" ]]; then
+            best="$f"
+        fi
+    done
+    if [[ -n "$best" ]]; then
+        echo "$best"
+        return 0
+    fi
+
+    for f in "$dir"/*-dev.ipa; do
+        [[ -f "$f" ]] || continue
+        if [[ -z "$best" || "$f" -nt "$best" ]]; then
+            best="$f"
+        fi
+    done
+    if [[ -n "$best" ]]; then
+        echo "$best"
+        return 0
+    fi
+
     for f in "$dir"/*.ipa; do
         [[ -f "$f" ]] || continue
         count=$((count + 1))
@@ -57,24 +107,43 @@ find_ipa_in_dir() {
     return 1
 }
 
+PROJECT_ROOT="${PROJECT_ROOT:-}"
+if [[ -z "$PROJECT_ROOT" ]]; then
+    PROJECT_ROOT="$(find_project_root "$SCRIPT_DIR" || true)"
+fi
+if [[ -z "$PROJECT_ROOT" ]]; then
+    PROJECT_ROOT="$(find_project_root "$PWD" || true)"
+fi
+
 # ---------- 1. 选择 IPA ----------
 IPA=""
 ARG="${1:-}"
 if [[ -n "$ARG" ]]; then
     if [[ -d "$ARG" ]]; then
         IPA="$(find_ipa_in_dir "$ARG" || true)"
-        [[ -n "$IPA" ]] || fail "目录中未找到 MusicFree-adhoc.ipa 或 MusicFree-dev.ipa：$ARG"
+        [[ -n "$IPA" ]] || fail "目录中未找到 *-adhoc.ipa 或 *-dev.ipa：$ARG"
     elif [[ -f "$ARG" && "$ARG" == *.ipa ]]; then
         IPA="$ARG"
     else
         fail "参数需要是 .ipa 文件或目录：$ARG"
     fi
 else
-    for dir in "$SCRIPT_DIR/build/adhoc" "$SCRIPT_DIR/ios/build/adhoc" "$SCRIPT_DIR/build" "$SCRIPT_DIR"; do
+    SEARCH_DIRS=()
+    if [[ -n "$PROJECT_ROOT" ]]; then
+        SEARCH_DIRS+=("$PROJECT_ROOT/build/adhoc" "$PROJECT_ROOT/ios/build/adhoc" "$PROJECT_ROOT/build" "$PROJECT_ROOT")
+    fi
+    SEARCH_DIRS+=("$SCRIPT_DIR/build/adhoc" "$SCRIPT_DIR/build" "$SCRIPT_DIR")
+    for dir in "${SEARCH_DIRS[@]}"; do
         IPA="$(find_ipa_in_dir "$dir" || true)"
         [[ -n "$IPA" ]] && break
     done
-    [[ -n "$IPA" ]] || fail "未找到 MusicFree-adhoc.ipa 或 MusicFree-dev.ipa（已查找 $SCRIPT_DIR/build/adhoc 等位置）"
+    if [[ -z "$IPA" ]]; then
+        if [[ -n "$PROJECT_ROOT" ]]; then
+            fail "未找到 *-adhoc.ipa 或 *-dev.ipa（已查找 $PROJECT_ROOT/build/adhoc 等位置）"
+        else
+            fail "未找到 iOS 项目或 IPA：请把脚本放在项目内，或用 ./install-ipa.command [目录或 ipa 路径] 指定"
+        fi
+    fi
 fi
 echo "📦 IPA: $IPA"
 

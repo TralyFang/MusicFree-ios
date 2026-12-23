@@ -6,11 +6,13 @@ import AppBar from "@/components/base/appBar";
 interface INavBarProps {
     navTitle: string;
     musicList: IMusic.IMusicItem[] | null;
+    /** 歌单/专辑的真实标题，用于批量下载时记录来源歌单名 */
+    sheetTitle?: string;
 }
 
 export default function (props: INavBarProps) {
     const navigate = useNavigate();
-    const { navTitle, musicList = [] } = props;
+    const { navTitle, musicList = [], sheetTitle } = props;
 
     return (
         <AppBar
@@ -32,7 +34,7 @@ export default function (props: INavBarProps) {
                         navigate(ROUTE_PATH.MUSIC_LIST_EDITOR, {
                             musicList: musicList,
                             musicSheet: {
-                                title: navTitle,
+                                title: sheetTitle,
                             },
                         });
                     },

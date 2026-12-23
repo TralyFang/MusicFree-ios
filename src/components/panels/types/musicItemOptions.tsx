@@ -26,7 +26,7 @@ import TrackPlayer from "@/core/trackPlayer";
 import mediaCache from "@/core/mediaCache";
 import { IIconName } from "@/components/base/icon.tsx";
 import MusicSheet from "@/core/musicSheet";
-import downloader from "@/core/downloader";
+import downloader, { getDownloadSheetName } from "@/core/downloader";
 import { getMediaExtraProperty } from "@/utils/mediaExtra";
 import lyricManager from "@/core/lyricManager";
 import { useI18N } from "@/core/i18n";
@@ -127,7 +127,11 @@ export default function MusicItemOptions(props: IMusicItemOptionsProps) {
                     musicItem,
                     type: "download",
                     async onQualityPress(quality) {
-                        downloader.download(musicItem, quality);
+                        downloader.download(
+                            musicItem,
+                            quality,
+                            getDownloadSheetName(musicSheet),
+                        );
                     },
                 });
             },

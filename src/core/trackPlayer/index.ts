@@ -776,11 +776,14 @@ class TrackPlayer extends EventEmitter<{
     async playWithReplacePlayList(
         musicItem: IMusic.IMusicItem,
         newPlayList: IMusic.IMusicItem[],
-        respectLocalFolder = true,
+        respectLocalSheet = true,
     ): Promise<void> {
-        // 本地音乐点击播放时，自动关联同文件夹下的音乐列表
-        if (respectLocalFolder && LocalMusicSheet.isLocalMusic(musicItem)) {
-            newPlayList = LocalMusicSheet.getFolderMusicList(musicItem);
+        // 本地音乐点击播放时，自动关联下载来源歌单的音乐列表
+        if (respectLocalSheet && LocalMusicSheet.isLocalMusic(musicItem)) {
+            const sheetList = LocalMusicSheet.getSheetMusicList(musicItem);
+            if (sheetList) {
+                newPlayList = sheetList;
+            }
         }
         if (newPlayList.length !== 0) {
             const now = Date.now();

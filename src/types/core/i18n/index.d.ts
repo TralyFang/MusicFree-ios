@@ -97,10 +97,10 @@ export interface ILanguageData {
     "localMusic.beginScan": string; // 开始扫描
     "localMusic.downloadList": string; // 下载列表
     "localMusic.tabAll": string; // 全部
-    "localMusic.tabFolder": string; // 文件夹
+    "localMusic.tabSheet": string; // 歌单
     "localMusic.tabAlbum": string; // 专辑
     "localMusic.songCount": string; // 歌曲数量
-    "localMusic.unknownFolder": string; // 未知文件夹
+    "localMusic.unknownSheet": string; // 未分类
     "localMusic.unknownAlbum": string; // 未知专辑
 
     // 歌词相关
