@@ -101,6 +101,11 @@ async function bootstrapImpl() {
     logger.mark("插件初始化完成");
     trace("插件初始化完成");
 
+    // 本地音乐需先于播放器恢复初始化，确保恢复播放时能识别已下载文件
+    await LocalMusicSheet.setup();
+    trace("本地音乐初始化完成");
+    logger.mark("本地音乐初始化完成");
+
     await initTrackPlayer(logger).catch(err => {
         // 初始化播放器出错，延迟初始化
         const bootstrapState = getDefaultStore().get(bootstrapAtom);
@@ -112,10 +117,6 @@ async function bootstrapImpl() {
             });
         }
     });
-
-    await LocalMusicSheet.setup();
-    trace("本地音乐初始化完成");
-    logger.mark("本地音乐初始化完成");
 
     Theme.setup();
     trace("主题初始化完成");

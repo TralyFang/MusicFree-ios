@@ -65,21 +65,20 @@ export default function EditMusicSheetInfo(props: IEditSheetDetailProps) {
 
         let newCoverImg = coverImg;
         if (coverImg && coverImg !== musicSheet?.coverImg) {
-            newCoverImg = addFileScheme(
-                `${pathConst.dataPath}sheet${musicSheet.id}${coverImg.substring(
-                    coverImg.lastIndexOf("."),
-                )}`,
-            );
+            const coverPath = `${pathConst.dataPath}sheet${musicSheet.id}${coverImg.substring(
+                coverImg.lastIndexOf("."),
+            )}`;
+            newCoverImg = addFileScheme(coverPath);
             try {
-                if ((await exists(newCoverImg))) {
-                    await unlink(newCoverImg);
+                if (await exists(coverPath)) {
+                    await unlink(coverPath);
                 }
 
-                // Copy
+                // Copy（RNFS 只接受纯路径，addFileScheme 仅用于图片显示）
                 const rawImage = await readAsStringAsync(coverImg, {
                     encoding: "base64",
                 });
-                await writeFile(newCoverImg, rawImage, "base64");
+                await writeFile(coverPath, rawImage, "base64");
             } catch (e) {
                 console.log(e);
             }

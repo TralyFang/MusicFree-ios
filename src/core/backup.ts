@@ -4,6 +4,7 @@ import { compare } from "compare-versions";
 import PluginManager from "./pluginManager";
 import MusicSheet from "@/core/musicSheet";
 import { ResumeMode } from "@/constants/commonConst.ts";
+import { IInstallPluginResult } from "@/types/core/pluginManager";
 
 /**
  * 结果：一份大的json文件
@@ -58,7 +59,7 @@ async function resume(
         );
     });
     const resumePlugins = (async () => {
-        const results = [];
+        const results: IInstallPluginResult[] = [];
         for (let i = 0; i < pluginTasks.length; ++i) {
             results.push(
                 await PluginManager.installPluginFromUrl(pluginTasks[i].srcUrl),

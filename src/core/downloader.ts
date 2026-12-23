@@ -2,7 +2,7 @@ import { internalSerializeKey, supportLocalMediaType } from "@/constants/commonC
 import pathConst from "@/constants/pathConst";
 import { IAppConfig } from "@/types/core/config";
 import { IInjectable } from "@/types/infra";
-import { addFileScheme, escapeCharacter, mkdirR } from "@/utils/fileUtils";
+import { escapeCharacter, mkdirR } from "@/utils/fileUtils";
 import { errorLog } from "@/utils/log";
 import { patchMediaExtra } from "@/utils/mediaExtra";
 import { getMediaUniqueKey, isSameMediaItem } from "@/utils/mediaUtils";
@@ -263,6 +263,7 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
             } else {
                 this.markTaskAsError(musicItem, DownloadFailReason.Unknown, e);
             }
+            this.downloadNextPendingTask();
             return;
         }
 
@@ -276,14 +277,14 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
             extension = "mp3";
         }
 
-        // 缓存下载地址
-        const cacheDownloadPath = addFileScheme(
-            this.getCacheDownloadPath(`${nanoid()}.${extension}`),
+        // 缓存下载地址（RNFS 文件 API 统一使用纯路径，不携带 file://）
+        const cacheDownloadPath = this.getCacheDownloadPath(
+            `${nanoid()}.${extension}`,
         );
 
         // 真实下载地址
-        const targetDownloadPath = addFileScheme(
-            this.getDownloadPath(`${nextTask.filename}.${extension}`),
+        const targetDownloadPath = this.getDownloadPath(
+            `${nextTask.filename}.${extension}`,
         );
 
         // 检测下载位置是否存在
@@ -294,7 +295,8 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
                 await mkdirR(folder);
             }
         } catch (e: any) {
-            this.emit(DownloaderEvent.DownloadTaskError, DownloadFailReason.NoWritePermission, musicItem, e);
+            this.markTaskAsError(musicItem, DownloadFailReason.NoWritePermission, e);
+            this.downloadNextPendingTask();
             return;
         }
 
@@ -344,8 +346,10 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
             this.markTaskAsError(musicItem, DownloadFailReason.Unknown, e);
         }
 
-        // 清理工作
-        await unlink(cacheDownloadPath);
+        // 清理工作（下载失败时临时文件可能不存在，不能阻断队列）
+        try {
+            await unlink(cacheDownloadPath);
+        } catch {}
         this.downloadNextPendingTask();
 
         // 如果任务状态是完成，则从队列中移除

@@ -7,7 +7,12 @@ import pathConst from "@/constants/pathConst";
 import Mp3Util from "@/native/mp3Util";
 import Base64 from "@/utils/base64";
 import delay from "@/utils/delay";
-import { addFileScheme, getFileName } from "@/utils/fileUtils";
+import {
+    addFileScheme,
+    getFileName,
+    pathExists,
+    stripFileScheme,
+} from "@/utils/fileUtils";
 import { getMediaExtraProperty, patchMediaExtra } from "@/utils/mediaExtra";
 import { getLocalPath, isSameMediaItem, resetMediaItem } from "@/utils/mediaUtils";
 import notImplementedFunction from "@/utils/notImplementedFunction.ts";
@@ -197,26 +202,22 @@ class PluginMethodsWrapper implements IPlugin.IPluginInstanceMethods {
         notUpdateCache = false,
     ): Promise<IPlugin.IMediaSourceResult | null> {
         await this.ensurePluginIsMounted();
-        // 1. 本地搜索 其实直接读mediameta就好了
+        // 1. 本地文件优先：getLocalPath 已归一化，交给 RNFS 的也是纯路径
         const localPathInMediaExtra = getMediaExtraProperty(musicItem, "localPath");
         const localPath = getLocalPath(musicItem);
-        if (localPath && (await exists(localPath))) {
+        if (localPath && (await pathExists(localPath))) {
             trace("本地播放", localPath);
             if (localPathInMediaExtra !== localPath) {
                 // 修正一下本地数据
                 patchMediaExtra(musicItem, {
                     localPath,
                 });
-
             }
             return {
                 url: addFileScheme(localPath),
             };
-        } else if (localPathInMediaExtra) {
-            patchMediaExtra(musicItem, {
-                localPath: undefined,
-            });
         }
+        // 文件暂时不可访问时保留 localPath 记录，避免误删已下载标记
 
         if (musicItem.platform === localPluginPlatform) {
             throw new Error("本地音乐不存在");
@@ -317,6 +318,19 @@ class PluginMethodsWrapper implements IPlugin.IPluginInstanceMethods {
             }
             errorLog("获取真实源失败", e?.message);
             devLog("error", "获取真实源失败", e, e?.message);
+            // 插件解析失败时回退到已缓存的音源链接
+            if (
+                pluginCacheControl !== CacheControl.NoStore &&
+                mediaCache?.source?.[quality]?.url
+            ) {
+                const cached = mediaCache.source[quality];
+                return {
+                    url: cached.url,
+                    headers: mediaCache.headers,
+                    userAgent:
+                        mediaCache.userAgent ?? mediaCache.headers?.["user-agent"],
+                };
+            }
             return null;
         }
     }
@@ -1074,13 +1088,14 @@ const localFilePluginDefine: IPlugin.IPluginDefine = {
             }
             : null;
     },
-    async importMusicItem(urlLike) { // 绝对路径
+    async importMusicItem(urlLike) { // 绝对路径或 file:// URI
+        const filePath = stripFileScheme(urlLike);
         let meta: any = {};
         let id: string;
 
         try {
-            meta = await Mp3Util.getBasicMeta(urlLike);
-            const fileStat = await stat(urlLike);
+            meta = await Mp3Util.getBasicMeta(filePath);
+            const fileStat = await stat(filePath);
             id =
                 CryptoJs.MD5(fileStat.originalFilepath).toString(
                     CryptoJs.enc.Hex,
@@ -1092,13 +1107,13 @@ const localFilePluginDefine: IPlugin.IPluginDefine = {
         return {
             id: id,
             platform: localPluginPlatform,
-            title: meta?.title ?? getFileName(urlLike),
+            title: meta?.title ?? getFileName(filePath),
             artist: meta?.artist ?? "未知歌手",
             duration: parseInt(meta?.duration ?? "0", 10) / 1000,
             album: meta?.album ?? "未知专辑",
             artwork: "",
             [internalSerializeKey]: {
-                localPath: urlLike,
+                localPath: filePath,
             },
             url: urlLike,
         };

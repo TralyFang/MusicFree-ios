@@ -1,4 +1,4 @@
-import { addFileScheme } from "@/utils/fileUtils";
+import { stripFileScheme } from "@/utils/fileUtils";
 import getOrCreateMMKV from "@/utils/getOrCreateMMKV";
 import { safeParse } from "@/utils/jsonUtil";
 import { getMediaUniqueKey } from "@/utils/mediaUtils";
@@ -59,9 +59,9 @@ async function checkPathAndRemove(filePath?: string) {
     if (!filePath) {
         return;
     }
-    filePath = addFileScheme(filePath);
+    filePath = stripFileScheme(filePath);
     if (await exists(filePath)) {
-        unlink(filePath);
+        await unlink(filePath);
     }
 }
 

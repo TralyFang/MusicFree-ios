@@ -20,8 +20,34 @@ import resolveAssetSource from "react-native/Libraries/Image/resolveAssetSource"
 
 const galleryBasePath = `${PicturesDirectoryPath || DocumentDirectoryPath}/MusicFree/`;
 
-function stripFileScheme(filePath: string) {
-    return filePath.startsWith("file://") ? decodeURI(filePath.slice(7)) : filePath;
+export function stripFileScheme(filePath: string) {
+    if (!filePath.startsWith("file://")) {
+        return filePath;
+    }
+    try {
+        return decodeURI(filePath.slice(7));
+    } catch {
+        return filePath.slice(7);
+    }
+}
+
+/**
+ * RNFS 的 exists/unlink/copyFile 等 API 只接受纯文件系统路径，
+ * 传入 file:// URI 会一律返回 false，这里统一做归一化校验。
+ */
+export async function pathExists(filePath?: string | null): Promise<boolean> {
+    if (!filePath) {
+        return false;
+    }
+    // content:// 由系统内容提供器处理，不能交给 RNFS 判断
+    if (filePath.startsWith("content://")) {
+        return true;
+    }
+    try {
+        return await exists(stripFileScheme(filePath));
+    } catch {
+        return false;
+    }
 }
 
 function guessImageExt(src: string) {

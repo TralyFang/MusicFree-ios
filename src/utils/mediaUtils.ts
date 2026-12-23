@@ -2,6 +2,7 @@ import {
     internalSerializeKey,
     localPluginPlatform,
 } from "@/constants/commonConst";
+import { stripFileScheme } from "./fileUtils";
 import { getMediaExtraProperty } from "./mediaExtra";
 
 /**
@@ -91,19 +92,19 @@ export function getLocalPath(mediaItem: ICommon.IMediaBase) {
         return null;
     }
 
-    // 如果本身就是一个内部音乐
+    // 如果本身就是一个内部音乐（统一返回纯路径，content:// 保持原样）
     if (mediaItem.url && (mediaItem.url.startsWith("file://") || mediaItem.url.startsWith("content://"))) {
-        return mediaItem.url;
+        return stripFileScheme(mediaItem.url);
     }
 
     // 尝试从内部数据中获取 -- legacy logic
     const legacyLocalPath = mediaItem?.[internalSerializeKey]?.localPath;
     if (legacyLocalPath && typeof legacyLocalPath === "string") {
-        return legacyLocalPath;
+        return stripFileScheme(legacyLocalPath);
     }
 
     // 从附加信息中获取
     const localPathInMediaExtra = getMediaExtraProperty(mediaItem, "localPath");
 
-    return localPathInMediaExtra ?? null;
+    return localPathInMediaExtra ? stripFileScheme(localPathInMediaExtra) : null;
 }

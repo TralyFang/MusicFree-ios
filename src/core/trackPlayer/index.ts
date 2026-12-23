@@ -38,7 +38,12 @@ import { ITrackPlayer } from "@/types/core/trackPlayer/index";
 import minDistance from "@/utils/minDistance";
 import { IPluginManager } from "@/types/core/pluginManager";
 import { ImgAsset } from "@/constants/assetsConst";
-import { resolveImportedAssetOrPath } from "@/utils/fileUtils";
+import {
+    addFileScheme,
+    pathExists,
+    resolveImportedAssetOrPath,
+} from "@/utils/fileUtils";
+import Toast from "@/utils/toast";
 
 
 
@@ -157,26 +162,34 @@ class TrackPlayer extends EventEmitter<{
                 track.isInit = true;
             }
 
-            // 异步
-            this.pluginManagerService.getByMedia(track)
-                ?.methods.getMediaSource(track, quality)
-                .then(async newSource => {
-                    track.url = newSource?.url || track.url;
-                    track.headers = newSource?.headers || track.headers;
-
-                    if (isSameMediaItem(this.currentMusic, track)) {
-                        await this.setTrackSource(track as Track, false);
-                        if (progress) {
-                            // 异步
-                            this.seekTo(progress);
-                        }
-                    }
-                });
             this.setCurrentMusic(track);
 
-            if (progress) {
+            const applyRecoveredSource = async (
+                newSource: IPlugin.IMediaSourceResult | null,
+            ) => {
+                if (!isSameMediaItem(this.currentMusic, track)) {
+                    return;
+                }
+                if (newSource?.url) {
+                    track.url = newSource.url;
+                    track.headers = newSource.headers ?? track.headers;
+                }
+                await this.setTrackSource(track as Track, false);
+                if (progress) {
+                    await this.seekTo(progress);
+                }
+            };
+
+            // 本地文件优先，恢复播放不依赖插件与网络
+            const localFilePath = getLocalPath(track);
+            if (localFilePath && (await pathExists(localFilePath))) {
+                await applyRecoveredSource({ url: addFileScheme(localFilePath) });
+            } else {
                 // 异步
-                this.seekTo(progress);
+                this.pluginManagerService.getByMedia(track)
+                    ?.methods.getMediaSource(track, quality)
+                    .then(applyRecoveredSource)
+                    .catch(() => {});
             }
         }
 
@@ -418,6 +431,47 @@ class TrackPlayer extends EventEmitter<{
                 throw new Error(PlayFailReason.FORBID_CELLUAR_NETWORK_PLAY);
             }
 
+            // 1.5 本地文件最高优先级：直接播放，不依赖插件加载状态与网络环境
+            if (localPath && (await pathExists(localPath))) {
+                const localUrl = addFileScheme(localPath);
+                const isCurrent = this.isCurrentMusic(musicItem);
+                const currentTrack = isCurrent
+                    ? await ReactNativeTrackPlayer.getTrack(0)
+                    : null;
+
+                if (isCurrent && currentTrack?.url === localUrl) {
+                    const currentActiveIndex =
+                        await ReactNativeTrackPlayer.getActiveTrackIndex();
+                    if (currentActiveIndex !== 0) {
+                        await ReactNativeTrackPlayer.skip(0);
+                    }
+                    if (forcePlay) {
+                        await this.seekTo(0);
+                    }
+                    const currentState = (
+                        await ReactNativeTrackPlayer.getPlaybackState()
+                    ).state;
+                    if (currentState === State.Stopped) {
+                        await this.setTrackSource(currentTrack);
+                    }
+                    if (currentState !== State.Playing) {
+                        await ReactNativeTrackPlayer.play();
+                    }
+                    return;
+                }
+
+                if (!this.isInPlayList(musicItem)) {
+                    this.add(musicItem);
+                }
+                this.setCurrentMusic(musicItem);
+                await this.setTrackSource({
+                    ...musicItem,
+                    url: localUrl,
+                } as Track);
+                this.musicHistoryService.addMusic(musicItem);
+                return;
+            }
+
             // 2. 如果是当前正在播放的音频
             if (this.isCurrentMusic(musicItem)) {
                 // 获取底层播放器中的track
@@ -617,9 +671,20 @@ class TrackPlayer extends EventEmitter<{
                 }
             } else if (message === PlayFailReason.INVALID_SOURCE) {
                 trace("音源为空，播放失败");
+                Toast.warn("无法获取音源，播放失败");
                 await this.handlePlayFail();
             } else if (message === PlayFailReason.PLAY_LIST_IS_EMPTY) {
                 // 队列是空的，不应该出现这种情况
+            } else {
+                errorLog("播放失败", {
+                    message,
+                    title: musicItem?.title,
+                    platform: musicItem?.platform,
+                });
+                // 避免播放器停留在 proposedAudioUrl 占位源
+                await ReactNativeTrackPlayer.reset().catch(() => {});
+                Toast.warn(message ? `播放失败：${message}` : "播放失败");
+                await this.handlePlayFail();
             }
         }
     }
@@ -675,6 +740,11 @@ class TrackPlayer extends EventEmitter<{
             return false;
         }
         try {
+            // 本地文件只有一份音频，不支持切换音质
+            const localPath = getLocalPath(musicItem);
+            if (localPath && (await pathExists(localPath))) {
+                return false;
+            }
             const progress = await ReactNativeTrackPlayer.getProgress();
             const plugin = this.pluginManagerService.getByMedia(musicItem);
             const newSource = await plugin?.methods?.getMediaSource(
@@ -904,7 +974,7 @@ class TrackPlayer extends EventEmitter<{
 
 
     private async handlePlayFail() {
-        // 如果自动跳转下一曲, 500s后自动跳转
+        // 如果允许自动跳转下一曲，500ms 后自动跳转
         if (!this.configService.getConfig("basic.autoStopWhenError")) {
             await delay(500);
             await this.skipToNext();

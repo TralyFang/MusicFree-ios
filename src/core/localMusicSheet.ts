@@ -3,8 +3,14 @@ import {
     internalSerializeKey,
     supportLocalMediaType,
 } from "@/constants/commonConst";
+import pathConst from "@/constants/pathConst";
 import { IBasicMeta } from "@/native/mp3Util";
-import { addFileScheme, getFileName } from "@/utils/fileUtils.ts";
+import {
+    getFileName,
+    pathExists,
+    stripFileScheme,
+} from "@/utils/fileUtils.ts";
+import { patchMediaExtra, getMediaExtraProperty } from "@/utils/mediaExtra";
 import {
     getLocalPath,
     isSameMediaItem,
@@ -14,7 +20,7 @@ import { getStorage, setStorage } from "@/utils/storage";
 import CryptoJs from "crypto-js";
 import { nanoid } from "nanoid";
 import { useEffect, useState } from "react";
-import { ReadDirItem, exists, readDir, unlink } from "react-native-fs";
+import { ReadDirItem, readDir, unlink } from "react-native-fs";
 
 let localSheet: IMusic.IMusicItem[] = [];
 const localSheetStateMapper = new StateMapper(() => localSheet);
@@ -22,21 +28,84 @@ const localSheetStateMapper = new StateMapper(() => localSheet);
 export async function setup() {
     const sheet = await getStorage(StorageKeys.LocalMusicSheet);
     if (sheet) {
-        let validSheet: IMusic.IMusicItem[] = [];
-        for (let musicItem of sheet) {
-            const localPath = getLocalPath(musicItem);
-            if (localPath && (await exists(localPath))) {
-                validSheet.push(musicItem);
-            }
-        }
-        if (validSheet.length !== sheet.length) {
-            await setStorage(StorageKeys.LocalMusicSheet, validSheet);
-        }
-        localSheet = validSheet;
+        localSheet = sheet;
+        // 只做路径归一化与按文件名反查修复，不再因误判而删除本地歌单记录
+        await migrateLocalPaths(localSheet);
     } else {
         await setStorage(StorageKeys.LocalMusicSheet, []);
     }
     localSheetStateMapper.notify();
+}
+
+/** 按下载文件名反查磁盘文件，用于修复 iOS 容器路径变化后的失效记录 */
+async function buildLocalFileIndex(): Promise<Map<string, string>> {
+    const index = new Map<string, string>();
+    for (const folder of [pathConst.downloadMusicPath, pathConst.downloadPath]) {
+        let files: ReadDirItem[] = [];
+        try {
+            files = await readDir(folder);
+        } catch {
+            continue;
+        }
+        for (const file of files) {
+            if (file.isDirectory() || !localMediaFilter(file.name)) {
+                continue;
+            }
+            const parsed = parseFilename(getFileName(file.path));
+            if (parsed?.platform && parsed?.id) {
+                const key = `${parsed.platform}@${parsed.id}`;
+                if (!index.has(key)) {
+                    index.set(key, stripFileScheme(file.path));
+                }
+            }
+        }
+    }
+    return index;
+}
+
+/** 兼容历史数据中带 file:// 的路径，以及重装/恢复后容器 UUID 变化导致的路径失效 */
+async function migrateLocalPaths(sheet: IMusic.IMusicItem[]) {
+    let changed = false;
+    let fileIndex: Map<string, string> | null = null;
+    for (const mi of sheet) {
+        const rawPath =
+            mi[internalSerializeKey]?.localPath ??
+            getMediaExtraProperty(mi, "localPath") ??
+            mi.url;
+        const purePath =
+            typeof rawPath === "string" ? stripFileScheme(rawPath) : "";
+        let resolvedPath = "";
+
+        if (purePath && (await pathExists(purePath))) {
+            resolvedPath = purePath;
+        } else {
+            if (!fileIndex) {
+                fileIndex = await buildLocalFileIndex();
+            }
+            resolvedPath = fileIndex.get(`${mi.platform}@${mi.id}`) ?? "";
+        }
+
+        if (!resolvedPath) {
+            continue;
+        }
+        const needFixStorage =
+            mi[internalSerializeKey]?.localPath !== resolvedPath;
+        const needFixExtra =
+            getMediaExtraProperty(mi, "localPath") !== resolvedPath;
+        if (needFixStorage) {
+            mi[internalSerializeKey] = {
+                ...(mi[internalSerializeKey] ?? {}),
+                localPath: resolvedPath,
+            };
+            changed = true;
+        }
+        if (needFixExtra) {
+            patchMediaExtra(mi, { localPath: resolvedPath, downloaded: true });
+        }
+    }
+    if (changed) {
+        await setStorage(StorageKeys.LocalMusicSheet, sheet);
+    }
 }
 
 export async function addMusic(
@@ -84,11 +153,10 @@ export async function removeMusic(
         const localMusicItem = localSheet[idx];
         newSheet.splice(idx, 1);
         const localPath =
-            musicItem[internalSerializeKey]?.localPath ??
-            localMusicItem[internalSerializeKey]?.localPath;
+            getLocalPath(localMusicItem) ?? getLocalPath(musicItem);
         if (deleteOriginalFile && localPath) {
             try {
-                await unlink(localPath);
+                await unlink(stripFileScheme(localPath));
             } catch (e: any) {
                 if (e.message !== "File does not exist") {
                     throw e;
@@ -157,7 +225,7 @@ function cancelImportLocal() {
 // 导入本地音乐
 const groupNum = 25;
 async function importLocal(_folderPaths: string[]) {
-    const folderPaths = [..._folderPaths.map(it => addFileScheme(it))];
+    const folderPaths = [..._folderPaths.map(it => stripFileScheme(it))];
     const { musicList, token } = await getMusicStats(folderPaths);
     if (token !== importToken) {
         throw new Error("Import Broken");
