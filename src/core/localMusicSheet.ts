@@ -475,6 +475,68 @@ export function getLocalMusicGroups(
         });
 }
 
+/**
+ * 已下载音乐再次执行下载时，用新的歌曲信息刷新本地记录：
+ * 来源歌单名以本次下载来源为准，专辑/歌手/标题/时长取有效的新值。
+ * 不影响本地文件与播放路径，返回是否有变更。
+ */
+export async function updateMusicInfo(
+    musicItem: IMusic.IMusicItem,
+    sheetName?: string,
+): Promise<boolean> {
+    const idx = localSheet.findIndex(_ => isSameMediaItem(_, musicItem));
+    if (idx === -1) {
+        return false;
+    }
+    const localItem = localSheet[idx];
+    let nextItem: IMusic.IMusicItem | null = null;
+    const ensureCopy = () => {
+        if (!nextItem) {
+            nextItem = { ...localItem };
+        }
+        return nextItem;
+    };
+
+    const nextSheetName = sheetName?.trim();
+    if (nextSheetName && getLocalSheetName(localItem) !== nextSheetName) {
+        const target = ensureCopy();
+        target[internalSerializeKey] = {
+            ...(localItem[internalSerializeKey] ?? {}),
+            sheetName: nextSheetName,
+        };
+    }
+    const nextAlbum = musicItem.album?.trim();
+    if (nextAlbum && nextAlbum !== "未知专辑" && nextAlbum !== localItem.album) {
+        ensureCopy().album = nextAlbum;
+    }
+    const nextArtist = musicItem.artist?.trim();
+    if (
+        nextArtist &&
+        nextArtist !== "未知歌手" &&
+        nextArtist !== localItem.artist
+    ) {
+        ensureCopy().artist = nextArtist;
+    }
+    const nextTitle = musicItem.title?.trim();
+    if (nextTitle && nextTitle !== localItem.title) {
+        ensureCopy().title = nextTitle;
+    }
+    if (musicItem.duration && musicItem.duration !== localItem.duration) {
+        ensureCopy().duration = musicItem.duration;
+    }
+
+    if (!nextItem) {
+        return false;
+    }
+    const updatedItem = nextItem as IMusic.IMusicItem;
+    localSheet = localSheet.map((item, index) =>
+        index === idx ? updatedItem : item,
+    );
+    await saveLocalSheet();
+    localSheetStateMapper.notify();
+    return true;
+}
+
 async function updateMusicList(newSheet: IMusic.IMusicItem[]) {
     const _localSheet = [...newSheet];
     try {
@@ -500,6 +562,7 @@ const LocalMusicSheet = {
     getLocalSheetName,
     getSheetMusicList,
     getLocalMusicGroups,
+    updateMusicInfo,
 };
 
 export default LocalMusicSheet;

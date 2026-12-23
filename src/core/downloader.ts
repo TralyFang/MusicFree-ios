@@ -120,6 +120,19 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         this.pluginManagerService = pluginManager;
     }
 
+    /** 已完成的下载任务从队列与任务表中移除 */
+    private clearCompletedTask(musicItem: IMusic.IMusicItem) {
+        const key = getMediaUniqueKey(musicItem);
+        if (downloadTasks.get(key)?.status === DownloadStatus.Completed) {
+            downloadTasks.delete(key);
+            const downloadQueue = getDefaultStore().get(downloadQueueAtom);
+            const newDownloadQueue = downloadQueue.filter(
+                item => !isSameMediaItem(item, musicItem),
+            );
+            getDefaultStore().set(downloadQueueAtom, newDownloadQueue);
+        }
+    }
+
     private updateDownloadTask(musicItem: IMusic.IMusicItem, patch: Partial<IDownloadTaskInfo>) {
         const newValue = {
             ...downloadTasks.get(getMediaUniqueKey(musicItem)),
@@ -218,6 +231,20 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         const musicItem = nextTask.musicItem;
         // 更新下载状态
         this.markTaskAsStarted(musicItem);
+
+        // 已经下载过的音乐：不再重复下载文件，只刷新本地记录中的来源歌单/专辑等信息
+        if (LocalMusicSheet.isLocalMusic(musicItem)) {
+            try {
+                await LocalMusicSheet.updateMusicInfo(
+                    musicItem,
+                    nextTask.sheetName,
+                );
+            } catch {}
+            this.markTaskAsCompleted(musicItem);
+            this.clearCompletedTask(musicItem);
+            this.downloadNextPendingTask();
+            return;
+        }
 
         let url = musicItem.url;
         let headers = musicItem.headers;
@@ -363,13 +390,7 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         this.downloadNextPendingTask();
 
         // 如果任务状态是完成，则从队列中移除
-        const key = getMediaUniqueKey(musicItem);
-        if (downloadTasks.get(key)?.status === DownloadStatus.Completed) {
-            downloadTasks.delete(key);
-            const downloadQueue = getDefaultStore().get(downloadQueueAtom);
-            const newDownloadQueue = downloadQueue.filter(item => !isSameMediaItem(item, musicItem));
-            getDefaultStore().set(downloadQueueAtom, newDownloadQueue);
-        }
+        this.clearCompletedTask(musicItem);
     }
 
     download(
@@ -377,35 +398,38 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         quality?: IMusic.IQualityKey,
         sheetName?: string,
     ) {
-        if (network.isOffline) {
-            this.emit(DownloaderEvent.DownloadError, DownloadFailReason.NetworkOffline);
-            return;
-        }
-
-        if (network.isCellular && !this.configService.getConfig("basic.useCelluarNetworkDownload")) {
-            this.emit(DownloaderEvent.DownloadError, DownloadFailReason.NotAllowToDownloadInCellular);
-            return;
-        }
-
         // 整理成数组
         if (!Array.isArray(musicItems)) {
             musicItems = [musicItems];
         }
 
-        // 防止重复下载
+        // 全部为已下载音乐时只是刷新本地记录信息，不依赖网络
+        const allLocal =
+            musicItems.length > 0 &&
+            musicItems.every(m => !!LocalMusicSheet.isLocalMusic(m));
+        if (!allLocal) {
+            if (network.isOffline) {
+                this.emit(DownloaderEvent.DownloadError, DownloadFailReason.NetworkOffline);
+                return;
+            }
+
+            if (network.isCellular && !this.configService.getConfig("basic.useCelluarNetworkDownload")) {
+                this.emit(DownloaderEvent.DownloadError, DownloadFailReason.NotAllowToDownloadInCellular);
+                return;
+            }
+        }
+
+        // 防止重复下载（同一任务已在队列中）
         musicItems = musicItems.filter(m => {
             const key = getMediaUniqueKey(m);
             // 如果存在下载任务
             if (downloadTasks.has(key)) {
                 return false;
             }
-            // TODO: 如果已经下载了，也应该返回false
-            if (LocalMusicSheet.isLocalMusic(m)) {
-                return false;
-            }
-
+            // 已下载过的音乐同样允许入队：再次下载时不重新拉取文件，
+            // 仅刷新本地记录的来源歌单/专辑等信息，用于修复历史分类
             // 设置下载任务
-            downloadTasks.set(getMediaUniqueKey(m), {
+            downloadTasks.set(key, {
                 status: DownloadStatus.Pending,
                 filename: Downloader.generateFilename(m),
                 quality: quality,

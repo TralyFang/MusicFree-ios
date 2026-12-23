@@ -120,9 +120,21 @@ export default function MusicItemOptions(props: IMusicItemOptionsProps) {
         },
         {
             icon: "arrow-down-tray",
-            title: t("common.download"),
-            show: !downloaded,
+            title: downloaded
+                ? t("panel.musicItemOptions.refreshDownload")
+                : t("common.download"),
             onPress: async () => {
+                if (downloaded) {
+                    // 已下载的音乐再次执行下载：不重新拉取文件，刷新来源歌单/专辑等信息
+                    hidePanel();
+                    downloader.download(
+                        musicItem,
+                        undefined,
+                        getDownloadSheetName(musicSheet),
+                    );
+                    Toast.success(t("toast.beginDownload"));
+                    return;
+                }
                 showPanel("MusicQuality", {
                     musicItem,
                     type: "download",
